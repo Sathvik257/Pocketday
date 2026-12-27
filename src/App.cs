@@ -78,7 +78,9 @@ public class Ledger {
     readonly Action compact;
     readonly Func<bool,bool> shortcut;
     readonly Func<bool> enabled;
-    internal Ledger(Action action,Func<bool,bool> toggle,Func<bool> status){compact=action;shortcut=toggle;enabled=status;}
+    readonly Action<bool> auth;
+    internal Ledger(Action action,Func<bool,bool> toggle,Func<bool> status,Action<bool> authAction){compact=action;shortcut=toggle;enabled=status;auth=authAction;}
+    public void Auth(bool logout){auth(logout);}
     public void Compact(){compact();}
     public bool ShortcutEnabled(){return enabled();}
     public bool Shortcut(bool value){return shortcut(value);}
@@ -141,7 +143,8 @@ internal class PocketWindow:Form {
         Size=new Size(Math.Min(Px(1210),area.Width-24),Math.Min(Px(958),area.Height-18));
         if(area.Height<Px(850)||area.Width<Px(1060))WindowState=FormWindowState.Maximized;
         if(Program.Test){ShowInTaskbar=false;Opacity=0;}
-        ledger=new Ledger(()=>BeginInvoke(new Action(ResizeApp)),Shortcut,()=>active);
+        ledger=new Ledger(()=>BeginInvoke(new Action(ResizeApp)),Shortcut,()=>active,
+            logout=>BeginInvoke(new Action(()=>Authenticate(logout))));
         FormClosed+=(s,e)=>{if(active)UnregisterHotKey(Handle,1);};
         web.Dock=DockStyle.Fill;
         Controls.Add(web);
@@ -161,9 +164,42 @@ internal class PocketWindow:Form {
             if(wasMaximized||wide.IsEmpty)WindowState=FormWindowState.Maximized;
         }
     }
+    const string SiteOrigin="https://pocketday-log-k7v4.harikaus98.chatgpt.site";
+    const string Shell=SiteOrigin+"/desktop-shell";
+    CoreWebView2Environment environment;
+    // Sign-in pages run in a second view without access to the native ledger.
+    void Authenticate(bool logout){
+        using(var popup=new Form())
+        using(var login=new WebView2()){
+            popup.Text=logout?"Sign out of Pocketday":"Sign in to Pocketday";
+            popup.StartPosition=FormStartPosition.CenterParent;
+            popup.Size=new Size(Math.Min(Px(540),Screen.FromControl(this).WorkingArea.Width),
+                                Math.Min(Px(760),Screen.FromControl(this).WorkingArea.Height));
+            login.Dock=DockStyle.Fill;
+            popup.Controls.Add(login);
+            popup.Shown+=async (sender,args)=>{
+              try{
+                await login.EnsureCoreWebView2Async(environment);
+                var auth=login.CoreWebView2;
+                auth.Settings.AreHostObjectsAllowed=false;
+                auth.NewWindowRequested+=(s,e)=>e.Handled=true;
+                auth.NavigationStarting+=(s,e)=>{
+                    if(e.Uri==SiteOrigin+"/desktop-finish"||e.Uri==SiteOrigin+"/"){
+                        e.Cancel=true;
+                        popup.BeginInvoke(new Action(popup.Close));
+                    }else if(!e.Uri.StartsWith("https://",StringComparison.OrdinalIgnoreCase))e.Cancel=true;
+                };
+                auth.Navigate(SiteOrigin+(logout?"/signout-with-chatgpt":"/signin-with-chatgpt")+"?return_to=%2Fdesktop-finish");
+              }catch(Exception){if(!popup.IsDisposed){MessageBox.Show("Could not open sign-in. Check your connection and try again.","Pocketday");popup.Close();}}
+            };
+            popup.ShowDialog(this);
+            if(!IsDisposed)web.CoreWebView2.Navigate(Shell);
+        }
+    }
     async void Initialize(object sender,EventArgs args){
         try{
             var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Program.Home,"Browser"));
+            environment=env;
             await web.EnsureCoreWebView2Async(env);
             var core=web.CoreWebView2;
             core.Settings.AreDevToolsEnabled=false;
@@ -172,10 +208,17 @@ internal class PocketWindow:Form {
             core.Settings.IsStatusBarEnabled=false;
             core.Settings.AreBrowserAcceleratorKeysEnabled=false;
             web.AllowExternalDrop=false;
-            int remaining=Program.Test?2:1;
-            core.NavigationStarting+=(s,e)=>{
-                if(remaining>0 && (e.Uri=="about:blank"||e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))) remaining--;
-                else e.Cancel=true;
+            core.NavigationStarting+=(s,e)=>{if(e.Uri!=Shell)e.Cancel=true;};
+            string page=Encoding.UTF8.GetString(Program.Resource("index.html"))
+                .Replace("<title>","<meta name='pocketday-sync' content='1'><title>")
+                .Replace("img-src data:;","connect-src 'self'; img-src data:;");
+            core.AddWebResourceRequestedFilter(SiteOrigin+"/*",CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested+=(s,e)=>{
+                if(e.Request.Uri==Shell){
+                    e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(page)),200,"OK","Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
+                }else if(Program.Test){
+                    e.Response=env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes("{}")),401,"Unauthorized","Content-Type: application/json");
+                }
             };
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
             core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
@@ -183,7 +226,7 @@ internal class PocketWindow:Form {
             core.DownloadStarting+=ChooseFile;
             if(File.Exists(pref)&&File.ReadAllText(pref)=="on")Shortcut(true);
             if(Program.Test)core.NavigationCompleted+=TestPage;
-            core.NavigateToString(Encoding.UTF8.GetString(Program.Resource("index.html")));
+            core.Navigate(Shell);
             web.Focus();
         }catch(Exception ex){Program.Fail(ex);Close();}
     }
@@ -221,7 +264,7 @@ internal class PocketWindow:Form {
                 await Task.Delay(350);
                 if(!ledger.Read().Contains("\"amount\":100"))throw new Exception("Native persistence failed "+await web.ExecuteScriptAsync("document.body.innerText"));
                 pass++;
-                web.CoreWebView2.NavigateToString(Encoding.UTF8.GetString(Program.Resource("index.html")));
+                web.CoreWebView2.Navigate(Shell);
             }else{
                 var text=await web.ExecuteScriptAsync("document.querySelector('.recent').innerText");
                 if(!text.Contains("Food")||!text.Contains("1.00"))throw new Exception("Reopen failed "+text);
@@ -234,7 +277,7 @@ internal class PocketWindow:Form {
                 if(!File.Exists(backup)||!File.ReadAllText(backup).Contains("\"Food\""))throw new Exception("Backup export failed");
                 await web.ExecuteScriptAsync("document.querySelector('dialog .icon').click()");
                 await Task.Delay(80);
-                await web.ExecuteScriptAsync("document.querySelector('.tools button').click()");
+                await web.ExecuteScriptAsync("document.querySelector('.tools button[title=\"Quick entry window\"]').click()");
                 await Task.Delay(300);
                 if(!TopMost)throw new Exception("Compact mode not activated.");
                 ledger.Write(ledger.Read());

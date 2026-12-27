@@ -5,7 +5,9 @@ import {defaults,uid,iso,date,shift,fmt,daysBetween,cycle,endOf,inRange,sum,pars
 import {Landscape,Receipt} from './art'
 import logo from './logo.svg'
 import {mergeBackup} from './model'
-const hosted=['http:','https:'].includes(location.protocol)
+import {Sync,cloudEnabled,readGuest} from './sync'
+import {Account,AccountButton} from './account'
+const hosted=!desktop&&['http:','https:'].includes(location.protocol)
 let promptEvent
 if(hosted){
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptEvent=e})
@@ -17,7 +19,7 @@ function Install(){
  const [help,show]=state(false)
  effect(()=>{const f=()=>finish(true);window.addEventListener('installed',f);return ()=>window.removeEventListener('installed',f)},[])
  if(installed)return null
- return <><button className="install" onClick={async()=>{
+ return <><button aria-label="Install" title="Install" className="install" onClick={async()=>{
   if(promptEvent){
    const prompt=promptEvent
    promptEvent=null
@@ -30,7 +32,7 @@ function Install(){
    <h3>iPhone</h3><p>Open this page in Safari. Tap Share, then Add to Home Screen. Turn on Open as Web App and tap Add.</p>
    <h3>Android</h3><p>Open in Chrome. In the ⋮ menu, choose Install and create shortcut or Add to Home screen, then Install.</p>
    <h3>Laptop</h3><p>Use the install icon in the address bar of Chrome or Edge.</p>
-   <p>Open the new icon before logging expenses. Each device keeps its own entries. Use a backup to move or combine them.</p>
+   <p>Open the new icon and sign in with the same ChatGPT account on each device to sync your expenses.</p>
    <button className="primary" onClick={()=>show(false)}>Got it</button>
   </div></Modal>}</>
 }
@@ -271,7 +273,7 @@ function Manage({data,apply}){
   {cats.length<60&&<button className="link add" onClick={()=>choose({name:'',icon:'☕',color:colors[cats.length%colors.length]})}><Plus/>Add category</button>}
   <button className="primary" onClick={()=>apply({...data,categories:cats})}>Save categories</button></>
 }
-function Preferences({data,apply,open}){
+function Preferences({data,apply,open,sync}){
  const [unit,pick]=state(data.currency), [pending,set]=state(null),[err,error]=state('')
  const host=desktop&&window.chrome.webview.hostObjects.sync.ledger
  const [hotkey,enable]=state(()=>host&&host.ShortcutEnabled())
@@ -311,17 +313,34 @@ function Preferences({data,apply,open}){
   }}/>
   </div>
   {err&&<p className="danger">{err}</p>}
-  <h3><CloudOff size={16}/> Local storage</h3>
-  <p>{desktop?'Your entries are saved on this PC in the Pocketday folder under Local AppData.':'Your entries are saved only on this device. Clearing site data can erase them.'} To transfer entries, download a backup here and choose Restore backup on the other device. Keep the JSON file private.</p>
+  {cloudEnabled&&<button className="secondary" onClick={()=>open('account')}>{sync.account?'Manage account and sync':'Sign in and sync'}</button>}
+  <h3>{sync.account?'Cloud storage':'Local storage'}</h3>
+  <p>{sync.account?'This ledger is synced to your account. Restored backups will also sync.':desktop?'Your entries are saved on this PC in the Pocketday folder under Local AppData.':'Entries are saved on this device. Clearing site data can erase them.'} Keep your JSON backups private.</p>
  </div>
 }
-const titles={edit:'Edit entry',delete:'Delete entry?',budget:'Monthly budget',categories:'Categories',prefs:'Settings'}
+const titles={edit:'Edit entry',delete:'Delete entry?',budget:'Monthly budget',categories:'Categories',prefs:'Settings',account:'Account & sync'}
 const compactMode=()=>{if(desktop)window.chrome.webview.hostObjects.sync.ledger.Compact()}
-function App({initial}){
- const [data,setData]=state(initial),[now,day]=state(today),[page,setPage]=state('home'),[modal,open]=state(''),[item,select]=state(null)
+function App({sync}){
+ const data=sync.data
+ const [,render]=state(0),[now,day]=state(today),[page,setPage]=state('home'),[modal,open]=state(()=>sync.conflict||(sync.account&&!sync.revision&&!sync.dirty&&readGuest()?.entries.length)?'account':''),[item,select]=state(null)
  const [filter,setFilter]=state(clearFilter),[period,setPeriod]=state(''),[toast,tell]=state(null),[err,error]=state(''),[epoch,reset]=state(0)
  const [small,resize]=state(innerWidth<740)
  const current=cycle(now,data.payday)
+ effect(()=>{
+  let previous=data
+  sync.change=()=>{
+   if(previous!==sync.data){
+    previous=sync.data
+    tell(null)
+    open(m=>['account',''].includes(m)?m:'')
+    setPeriod('')
+   }
+   if(sync.conflict)open('account')
+   render(i=>i+1)
+  }
+  sync.listen()
+  return ()=>sync.cancel()
+ },[])
  effect(()=>{
   if(!desktop)return
   const quick=e=>{if(e.data==='quick'&&!modal){go('home');document.activeElement.blur()}}
@@ -337,8 +356,8 @@ function App({initial}){
  effect(()=>{if(!toast)return; const timer=setTimeout(()=>tell(null),4200);return ()=>clearTimeout(timer)},[toast])
  const close=()=>open('')
  function commit(d,msg,undo){
-  try {store(d)}catch(e){error(e.message.includes('another window')?e.message:'Could not save. Check free space and storage permissions. No changes were applied.');return false}
-  setData(d);close();error('');tell({msg,undo});return true
+  try {sync.save(d)}catch(e){error(/another window|limit reached|Resolve the sync/.test(e.message)?e.message:'Could not save. Check free space and storage permissions. No changes were applied.');return false}
+  close();error('');tell({msg,undo,after:d});return true
  }
  function apply(d,message){
   if(commit(d,message||(modal==='categories'?'Categories saved':modal==='budget'?'Budget updated':d.entries===data.entries?'Currency updated':'Backup restored'))){
@@ -363,8 +382,9 @@ function App({initial}){
  return <>
  <header><div className="wrap"><button className="brand" onClick={()=>go('home')}><img src={logo} alt=""/>Pocketday</button>
  {nav}
- <div className="tools"><span>{fmt(now,{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span>
+ <div className="tools">{!cloudEnabled&&<span>{fmt(now,{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span>}
  {hosted&&<Install/>}
+ {cloudEnabled&&<AccountButton sync={sync} open={()=>open('account')}/>}
  {desktop&&<IconButton label={small?'Expand window':'Quick entry window'} onClick={()=>{if(!small)go('home');compactMode()}}>{small?<Maximize2/>:<Minimize2/>}</IconButton>}
  <IconButton label="Settings" onClick={()=>open('prefs')}><Settings/></IconButton></div></div></header>
  <main className="wrap">
@@ -384,14 +404,29 @@ function App({initial}){
  {modal==='delete'&&<><p>Remove this {money(Math.abs(item.amount),data.currency)} {item.amount<0?'credit':'expense'} from {currentLabel(item.day,now)}?</p><div className="row"><button className="secondary" onClick={()=>open('edit')}>Cancel</button><button className="secondary danger" onClick={()=>commit({...data,entries:data.entries.filter(e=>e.id!==item.id)},'Entry deleted',data)}>Delete</button></div></>}
  {modal==='budget'&&<Budget {...{data,apply}}/>}
  {modal==='categories'&&<Manage {...{data,apply}}/>}
- {modal==='prefs'&&<Preferences {...{data,apply,open}}/>}
+ {modal==='prefs'&&<Preferences {...{data,apply,open,sync}}/>}
+ {modal==='account'&&<Account {...{sync,apply,close,backup}}/>}
  {err&&<p className="danger" role="alert">{err}</p>}
  </Modal>}
  {!modal&&err&&<div className="toast" role="alert"><CircleAlert/>{err}<IconButton label="Dismiss" onClick={()=>error('')}><X/></IconButton></div>}
- {!modal&&toast&&!err&&<div className="toast" role="status"><Check/>{toast.msg}{toast.undo&&<button onClick={()=>commit(toast.undo,'Change undone')}>Undo</button>}</div>}
+ {!modal&&toast&&!err&&toast.after===data&&<div className="toast" role="status"><Check/>{toast.msg}{toast.undo&&<button onClick={()=>commit(toast.undo,'Change undone')}>Undo</button>}</div>}
  </>
 }
 const root=createRoot(document.getElementById('root'))
-try{root.render(<App initial={loadData()}/>)}catch{
- root.render(<main className="panel report"><h1>Couldn’t open your data</h1><p>Nothing has been overwritten. {desktop?'Close Pocketday and check ledger.json and ledger.bak in %LOCALAPPDATA%\\Pocketday.':'Allow browser storage and check your saved data.'}</p><button className="secondary" onClick={()=>location.reload()}>Retry</button></main>)
+async function start(){
+ const sync=new Sync(()=>{},locked=>{
+  if(locked){
+   root.render(<main className="connecting"><h2>Signed out in another window</h2><button className="secondary" onClick={()=>location.reload()}>Reopen Pocketday</button></main>)
+  }else{document.body.style.visibility='hidden';location.reload()}
+ })
+ try{
+  if(cloudEnabled)root.render(<main className="connecting"><img width="46" src={logo} alt=""/>Opening Pocketday…</main>)
+  await sync.start()
+  root.render(<App sync={sync}/>)
+ }catch{
+  root.render(<main className="panel report"><h1>Couldn’t open your data</h1><p>Nothing has been overwritten. Check your connection and allow storage. Cloud accounts need a connection to verify your identity when reopening.</p><button className="secondary" onClick={()=>location.reload()}>Retry</button></main>)
+ }
 }
+window.addEventListener('pageshow',event=>{if(event.persisted&&cloudEnabled)location.reload()})
+window.addEventListener('pagehide',()=>{if(cloudEnabled)document.body.style.visibility='hidden'})
+start()

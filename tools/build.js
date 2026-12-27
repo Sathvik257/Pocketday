@@ -49,3 +49,12 @@ write(folder+'maskable.png',new Resvg(safeLogo,{background:'#7351ee',fitTo:{mode
 mobileIcons.push({src:'/maskable.png',sizes:'512x512',type:'image/png',purpose:'maskable'})
 write(folder+'manifest.webmanifest',JSON.stringify({name:'Pocketday',short_name:'Pocketday',description:'Daily expenses, budgets and spending insights',id:'/',start_url:'/',scope:'/',display:'standalone',background_color:'#f7f7fc',theme_color:'#ffffff',icons:mobileIcons},null,2))
 write(folder+'sw.js',read('src/sw.js').replace('__VERSION__',createHash('sha256').update(app).update(read('src/sw.js')).digest('hex').slice(0,12)))
+
+// Only the hosted worker enables account requests. The plain HTML remains local.
+const assets={}
+for(const file of ['index.html','manifest.webmanifest','sw.js','icon-192.png','icon-512.png','apple-touch-icon.png','maskable.png']){
+ const type=({'index.html':'text/html; charset=utf-8','manifest.webmanifest':'application/manifest+json','sw.js':'text/javascript; charset=utf-8'})[file]||'image/png'
+ const bytes=file==='index.html'?Buffer.from(app.replace('<title>','<meta name="pocketday-sync" content="1"><title>')):fs.readFileSync(folder+file)
+ assets[file==='index.html'?'/':'/'+file]={type,body:bytes.toString('base64')}
+}
+await build({entryPoints:['server/worker.js'],bundle:true,format:'esm',outfile:'build/worker.js',define:{ASSETS:JSON.stringify(assets)},legalComments:'none'})

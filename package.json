@@ -22,6 +22,7 @@
     "build:windows": "node tools/build.js --stage",
     "test": "node --test tests/model.test.js",
     "test:mobile": "node tests/mobile.js",
+    "test:cloud": "node tests/cloud.js",
     "check": "node tests/ui.js"
   }
 }

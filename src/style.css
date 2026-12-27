@@ -359,3 +359,37 @@ header{padding-top:env(safe-area-inset-top)}
  dialog{max-height:calc(96dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 }
 @media(max-width:355px){.install{padding-inline:9px}.brand{font-size:18px}.install svg{display:none}}
+
+.account-btn{font-size:14px;border-radius:22px;min-height:36px;padding:0 13px;background:#eeeaff;color:#5535c6}
+.account-btn.warn{background:#fff1d9;color:#934913}
+.account-body,.connecting{display:grid;gap:16px}
+.connecting{min-height:100vh;place-content:center;justify-items:center;font-weight:620;color:var(--muted)}
+.cloud-card{background:linear-gradient(120deg,#efeaff,#f6f5ff);border-radius:16px;padding:18px;display:grid;gap:10px;color:#49339d;overflow-wrap:anywhere}
+.cloud-card div{display:flex;align-items:center;gap:6px;font-weight:620}
+.cloud-card h2,.cloud-card h3{color:var(--ink)}
+.account-body p{font-size:14px;color:#58566a}
+.account-body a{display:flex;align-items:center;justify-content:center;text-decoration:none}
+.account-body .primary{font-size:15px}
+.signout{color:#ad344d;min-height:38px;font-weight:600}
+@media(max-width:1020px){
+ .account-btn{padding:0 10px}
+ .tools .install{font-size:0;width:36px;gap:0;padding:0}
+ .tools .install svg{display:block}
+}
+@media(min-width:740px) and (max-width:910px){
+ nav{gap:14px}
+ .account-btn b{max-width:62px;overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:465px){
+ .account-btn{font-size:13px;gap:4px}
+ .account-btn b{max-width:58px;overflow:hidden;text-overflow:ellipsis}
+ .tools .icon,.tools .install{width:32px;min-height:32px}
+ .tools{gap:3px}
+}
+@media(max-width:365px){
+ .account-btn svg{display:none}
+ .account-btn{padding:0 7px}
+ .brand img{width:26px}
+ .brand{font-size:17px}
+ .tools .install{margin:0}
+}

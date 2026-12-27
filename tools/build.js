@@ -2,6 +2,7 @@ import {build} from 'esbuild'
 import fs from 'node:fs'
 import {Resvg} from '@resvg/resvg-js'
 import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 const read=path=>fs.readFileSync(path,'utf8')
 const write=(path,bytes)=>fs.writeFileSync(path,bytes)
 fs.mkdirSync('build',{recursive:true})
@@ -21,7 +22,10 @@ if(!process.argv.includes('--web')){
  const w='build/webview/',lib=w+'lib/net462/', core='Microsoft.Web.WebView2.Core.dll', forms='Microsoft.Web.WebView2.WinForms.dll'
  if(!fs.existsSync(lib+core)){
   if(!fs.existsSync('build/webview.zip'))execFileSync('curl.exe',['-fsSL','https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg','-o','build/webview.zip'])
-  execFileSync('powershell.exe',['-NoProfile','-Command','Expand-Archive -LiteralPath build/webview.zip -DestinationPath build/webview -Force'])
+  const digest=createHash('sha256').update(fs.readFileSync('build/webview.zip')).digest('hex')
+  if(digest!=='ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74')throw Error('Unexpected WebView2 SDK archive. Check build/webview.zip before rebuilding.')
+  fs.mkdirSync(w,{recursive:true})
+  execFileSync('tar.exe',['-xf','build/webview.zip','-C',w])
  }
  write('build/Notices.txt',licenses+'\n\nWebView2\n'+read(w+'LICENSE.txt')+'\n'+read(w+'NOTICE.txt'))
  execFileSync(process.env.WINDIR+'/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/target:winexe','/platform:x64','/optimize+',process.argv.includes('--stage')?'/out:build/Pocketday.exe':'/out:Pocketday.exe','/win32icon:build/logo.ico','/r:'+lib+core,'/r:'+lib+forms,'/res:'+lib+core+','+core,'/res:'+lib+forms+','+forms,'/res:'+w+'runtimes/win-x64/native/WebView2Loader.dll,WebView2Loader.dll','/res:build/Notices.txt,Notices.txt','/res:Pocketday.html,index.html','src\\App.cs'],{stdio:'inherit'})
@@ -44,5 +48,4 @@ const safeLogo=read('src/logo.svg').replace('viewBox="0 0 64 64"','viewBox="-10 
 write(folder+'maskable.png',new Resvg(safeLogo,{background:'#7351ee',fitTo:{mode:'width',value:512}}).render().asPng())
 mobileIcons.push({src:'/maskable.png',sizes:'512x512',type:'image/png',purpose:'maskable'})
 write(folder+'manifest.webmanifest',JSON.stringify({name:'Pocketday',short_name:'Pocketday',description:'Daily expenses, budgets and spending insights',id:'/',start_url:'/',scope:'/',display:'standalone',background_color:'#f7f7fc',theme_color:'#ffffff',icons:mobileIcons},null,2))
-const {createHash}=await import('node:crypto')
 write(folder+'sw.js',read('src/sw.js').replace('__VERSION__',createHash('sha256').update(app).update(read('src/sw.js')).digest('hex').slice(0,12)))

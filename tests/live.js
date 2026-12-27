@@ -1,0 +1,30 @@
+import {chromium} from 'playwright-core'
+import assert from 'node:assert/strict'
+const url='https://pocketday-log-k7v4.harikaus98.chatgpt.site/'
+const browser=await chromium.launch({channel:'chrome',headless:true})
+try {
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+ const p=await context.newPage()
+ p.setDefaultTimeout(12000)
+ p.on('pageerror',e=>console.log(e.message))
+ p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,180))})
+ p.on('response',r=>console.log(r.status(),r.url().split('?')[0].slice(0,90)))
+ await p.goto(url)
+ await p.getByRole('button',{name:'Save expense'}).waitFor()
+ await p.screenshot({path:'build/live-phone.png'})
+ console.log('Manifest',await p.evaluate(async()=>{const response=await fetch('/manifest.webmanifest');return [response.status,response.headers.get('Content-Type'),(await response.json()).name]}))
+ await p.getByRole('button',{name:'5',exact:true}).tap()
+ await p.getByRole('button',{name:'Save expense'}).tap()
+ await p.reload()
+ assert.equal(await p.locator('.total').innerText(),'₹5.00')
+ console.log('Live save and reopen passed')
+ const other=await browser.newPage()
+ await other.goto(url)
+ assert.equal(await other.locator('.total').innerText(),'₹0.00')
+ console.log('Separate anonymous user is empty')
+ await p.waitForFunction(()=>!!navigator.serviceWorker?.controller)
+ await context.setOffline(true)
+ await p.reload()
+ assert.equal(await p.locator('.total').innerText(),'₹5.00')
+ console.log('Live offline reload passed')
+}finally{await browser.close()}

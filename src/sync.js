@@ -1,4 +1,4 @@
-import {checkData,store,loadData} from './model.js'
+import {checkData,store,loadData,guestPrevious} from './model.js'
 import {reconcile,same,maxBytes} from './reconcile.js'
 
 const endpoint='/api/ledger'
@@ -59,6 +59,15 @@ export class Sync {
   this.data=loadData()
  }
  get dirty(){return !!this.raw}
+ async previous(){
+  if(!this.account)return guestPrevious()
+  if(this.dirty)throw Error('Wait until sync finishes before using recovery.')
+  const response=await fetch(endpoint+'?previous=1',{headers:{'X-Pocketday-Account':this.account},cache:'no-store',redirect:'error'})
+  if(!response.ok)throw Error('Reconnect to retrieve your cloud backup.')
+  const prior=await response.json()
+  if(prior.account!==this.account)throw Error('Account changed. Reload and try again.')
+  return prior.data?checkData(prior.data):null
+ }
  announce(status){
   this.status=status
   if(!this.stopped)this.change()

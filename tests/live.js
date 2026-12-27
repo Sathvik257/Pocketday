@@ -22,6 +22,7 @@ try {
  await p.getByRole('button',{name:'Close'}).click()
  await p.screenshot({path:'build/live-phone.png'})
  console.log('Manifest',await p.evaluate(async()=>{const response=await fetch('/manifest.webmanifest');return [response.status,response.headers.get('Content-Type'),(await response.json()).name]}))
+ await p.getByRole('button',{name:'UPI',exact:true}).tap()
  await p.getByRole('button',{name:'5',exact:true}).tap()
  await p.getByRole('button',{name:'Save expense'}).tap()
  await p.reload()
@@ -35,5 +36,6 @@ try {
  await context.setOffline(true)
  await p.reload()
  assert.equal(await p.locator('.total').innerText(),'₹5.00')
- console.log('Live offline reload passed')
+ assert.match(await p.locator('.recent .desc').innerText(),/UPI/)
+ console.log('Live offline reload with UPI passed')
 }finally{await browser.close()}

@@ -16,6 +16,11 @@ export async function ledger(request,db){
  const expected=request.headers.get('x-pocketday-account')
  if(expected && expected!==owner)return json({error:'Account changed'},403)
  if(request.method==='GET'){
+  if(url.searchParams.has('previous')){
+   if(expected!==owner)return json({error:'Account changed'},403)
+   const prior=await db.prepare('SELECT payload FROM ledger_backups WHERE owner=?').bind(owner).first()
+   return json({account:owner,data:prior?JSON.parse(prior.payload):null})
+  }
   const row=await db.prepare('SELECT revision, payload FROM ledgers WHERE owner = ?').bind(owner).first()
   const revision=row?.revision||0
   const same=expected===owner && url.searchParams.get('since')===String(revision)
@@ -34,11 +39,14 @@ export async function ledger(request,db){
   payload=JSON.stringify(data)
   if(new TextEncoder().encode(payload).length>maxBytes)return json({error:'Ledger too large'},413)
  }catch{return json({error:'Invalid ledger'},400)}
- // Both creation and updates use a single atomic statement. A stale writer must rebase.
+ // The backup and update share the revision guard and run in one transaction.
  const stmt=revision===0?
   db.prepare('INSERT INTO ledgers (owner,revision,payload) VALUES (?,1,?) ON CONFLICT(owner) DO NOTHING RETURNING revision').bind(owner,payload):
   db.prepare('UPDATE ledgers SET payload=?, revision=revision+1 WHERE owner=? AND revision=? RETURNING revision').bind(payload,owner,revision)
- const saved=await stmt.first()
+ const saved=revision===0?await stmt.first():(await db.batch([
+  db.prepare('INSERT INTO ledger_backups (owner,revision,payload) SELECT owner,revision,payload FROM ledgers WHERE owner=? AND revision=? ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision,payload=excluded.payload').bind(owner,revision),
+  stmt
+ ]))[1].results[0]
  return saved?json({account:owner,revision:saved.revision}):json({error:'Refresh required'},409)
 }
 export default {

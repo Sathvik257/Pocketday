@@ -9,7 +9,13 @@ import {reconcile} from '../src/reconcile.js'
 
 const sqlite=new DatabaseSync(':memory:')
 sqlite.exec(readFileSync('drizzle/0000_ledgers.sql','utf8'))
-const DB={prepare(sql){return {bind(...args){return {first:async()=>sqlite.prepare(sql).get(...args)}}}}}
+sqlite.exec(readFileSync('drizzle/0001_recovery.sql','utf8'))
+const DB={prepare(sql){return {bind(...args){return {first:async()=>sqlite.prepare(sql).get(...args),run:()=>({results:sqlite.prepare(sql).all(...args)})}}}},
+ async batch(stmts){
+  sqlite.exec('BEGIN')
+  try{const results=stmts.map(s=>s.run());sqlite.exec('COMMIT');return results}
+  catch(e){sqlite.exec('ROLLBACK');throw e}
+ }}
 // Test-only stand-in for the Sites gateway. No identity selection exists in deployed code.
 const sessions=new Map()
 const server=http.createServer(async(req,res)=>{
@@ -65,6 +71,7 @@ try{
  console.log('Anonymous requests, mismatched account, cross-origin changes and invalid data rejected')
  const phone=await client('phone',true)
  await phone.screenshot({path:'build/signin.png'})
+ await click(phone,'UPI')
  await save(phone,22)
  await click(phone,'Sign in')
  assert.equal(await phone.getByText('Continue with ChatGPT').getAttribute('href'),'/signin-with-chatgpt?return_to=%2F')
@@ -79,6 +86,7 @@ try{
  assert.equal((await post('two','first',0)).status,409)
  const laptop=await client('one')
  await amount(laptop,22)
+ assert.match(await laptop.locator('.recent .desc').innerText(),/UPI/)
  const other=await client('three')
  await amount(other,0)
  await save(other,88);await ready(other)
@@ -106,6 +114,14 @@ try{
  assert.equal(await phone.getByText('Sign out',{exact:true}).getAttribute('href'),'/signout-with-chatgpt?return_to=%2F')
  await click(phone,'Close')
  await focus(other);await amount(other,88)
+ const previous=(session,who)=>fetch(endpoint+'?previous=1',{headers:{cookie:'session='+session,'X-Pocketday-Account':who}})
+ assert.equal((await previous('three','first')).status,403)
+ assert.equal((await (await previous('three','second')).json()).data,null)
+ const prior=(await (await previous('one','first')).json()).data
+ assert.equal(prior.entries.length,2)
+ assert.equal(prior.budget,0)
+ assert.equal(prior.history[0].kind,'delete')
+ console.log('Automatic backup is scoped to the same account and contains the previous version')
  sessions.delete('session=one')
  await focus(laptop)
  await laptop.getByRole('button',{name:'Sign in'}).waitFor()

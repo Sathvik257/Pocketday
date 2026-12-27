@@ -90,6 +90,7 @@ public class Ledger {
         if(content.Length==0)throw new InvalidDataException();
         return content;
     }
+    public string Previous(){return File.Exists(previous)?File.ReadAllText(previous,Encoding.UTF8):"";}
     public void Write(string value){
         if(string.IsNullOrWhiteSpace(value))throw new InvalidDataException();
         var temp=file+".tmp";

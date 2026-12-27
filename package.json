@@ -2,6 +2,7 @@
   "devDependencies": {
     "@fontsource-variable/inter": "^6.0.0",
     "@resvg/resvg-js": "^2.6.2",
+    "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.96.0",
@@ -22,6 +23,8 @@
     "build:windows": "node tools/build.js --stage",
     "test": "node --test tests/model.test.js",
     "test:mobile": "node tests/mobile.js",
+    "test:qa": "node tests/qa.js",
+    "test:accessibility": "node tests/accessibility.js",
     "test:cloud": "node tests/cloud.js",
     "check": "node tests/ui.js"
   }
